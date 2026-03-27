@@ -1,0 +1,25 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Temporary files
+temp_pdfs/
+venv/
+.env
+.env.*
+
+# Tooling
+.tools/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Random unwanted files
+26.0.1
+7460e4eba014
+Removed
