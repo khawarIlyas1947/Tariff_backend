@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     MINIO_BUCKET_RATECARDS: Optional[str] = None
     CELERY_BROKER_URL: str
     CELERY_RESULT_BACKEND: str
+    CORS_ORIGINS: str = "*"
 
     class Config:
         env_file = ".env"
