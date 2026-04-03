@@ -30,6 +30,7 @@ numpy==2.2.6
 openpyxl==3.1.5
 packaging==26.0
 pandas==2.3.3
+pymupdf
 pdf2image==1.17.0
 pillow==12.1.1
 prompt_toolkit==3.0.52

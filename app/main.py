@@ -6,6 +6,8 @@ from app.routers.templates import router as templates_router
 from app.routers.vision import router as vision_router
 from app.routers.transform import router as transform_router
 from app.routers.jobs import router as jobs_router
+from app.routers.download import router as download_router
+from app.routers.tariff_cards import router as tariff_cards_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -29,10 +31,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(templates_router)
-app.include_router(vision_router)
-app.include_router(transform_router)
-app.include_router(jobs_router)
+app.include_router(templates_router, prefix="/api/v1/templates", tags=["Templates"])
+app.include_router(vision_router, prefix="/api/v1/vision", tags=["Vision"])
+app.include_router(transform_router, prefix="/api/v1/transform", tags=["Transformation"])
+app.include_router(jobs_router, prefix="/api/v1/jobs", tags=["Jobs"])
+app.include_router(download_router, prefix="/api/v1", tags=["Download"])
+app.include_router(tariff_cards_router, prefix="/api/v1/tariff-cards", tags=["Tariff Cards"])
 
 @app.get("/health")
 async def health_check():

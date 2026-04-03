@@ -21,6 +21,38 @@ async def get_active_template(db: AsyncSession, lss_id: str, from_zones: str, di
     result = await db.execute(stmt)
     return result.scalars().first()
 
+
+def _split_zones(zones: str) -> set[str]:
+    return {zone.strip() for zone in str(zones or "").split(",") if zone and str(zone).strip()}
+
+
+async def find_overlapping_active_templates(
+    db: AsyncSession,
+    lss_id: str,
+    from_zones: str,
+    direction: str,
+):
+    """
+    Finds active templates for the same LSS ID and direction whose zones overlap with the requested zones.
+    """
+    stmt = select(Template).where(
+        and_(
+            Template.lss_id == lss_id,
+            Template.direction == direction,
+            Template.is_active == True,
+            Template.deleted_at.is_(None),
+        )
+    )
+    result = await db.execute(stmt)
+    requested_zones = _split_zones(from_zones)
+    matching_templates = []
+    for template in result.scalars().all():
+        existing_zones = _split_zones(template.from_zones)
+        if requested_zones.intersection(existing_zones):
+            matching_templates.append(template)
+    return matching_templates
+
+
 async def get_latest_version(db: AsyncSession, lss_id: str, from_zones: str, direction: str):
     """
     Gets the latest version number for a given set of unique identifiers.
@@ -36,7 +68,7 @@ async def get_latest_version(db: AsyncSession, lss_id: str, from_zones: str, dir
     latest_version = result.scalars().first()
     return latest_version or 0
 
-async def create_template(db: AsyncSession, template_data: dict, template_name: str, email: str):
+async def create_template(db: AsyncSession, template_data: dict, template_name: str, email_address: str):
     """
     Creates a new template, handling versioning and soft-deletion of previous versions.
     """
@@ -44,9 +76,9 @@ async def create_template(db: AsyncSession, template_data: dict, template_name: 
     from_zones = template_data["from_zones"]
     direction = template_data["direction"]
 
-    # Deactivate existing active template
-    existing_active_template = await get_active_template(db, lss_id, from_zones, direction)
-    if existing_active_template:
+    # Deactivate any overlapping active templates for the same LSS ID and direction.
+    existing_active_templates = await find_overlapping_active_templates(db, lss_id, from_zones, direction)
+    for existing_active_template in existing_active_templates:
         existing_active_template.is_active = False
         existing_active_template.updated_at = datetime.utcnow()
         db.add(existing_active_template)
@@ -60,7 +92,7 @@ async def create_template(db: AsyncSession, template_data: dict, template_name: 
         **template_data,
         uuid=uuid.uuid4(),
         template_name=template_name,
-        email=email,
+        email_address=email_address,
         version=new_version,
         is_active=True,
         created_at=datetime.utcnow(),

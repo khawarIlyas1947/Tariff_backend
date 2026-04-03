@@ -1,4 +1,5 @@
 import pytest
+import pytest_asyncio
 import asyncio
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
@@ -18,12 +19,12 @@ def event_loop():
     yield loop
     loop.close()
 
-@pytest.fixture(scope="session")
+@pytest_asyncio.fixture(scope="session")
 async def engine():
     """Create an async engine for the test session."""
     return create_async_engine(DATABASE_URL, echo=False)
 
-@pytest.fixture(scope="session")
+@pytest_asyncio.fixture(scope="session")
 async def setup_database(engine):
     """Create database tables for the test session."""
     async with engine.begin() as conn:
@@ -32,7 +33,7 @@ async def setup_database(engine):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def db_session(engine, setup_database):
     """Create a new database session for each test function."""
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)

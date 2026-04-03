@@ -1,70 +1,159 @@
-from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from typing import List
 import uuid
-import os
-import shutil
 
+from app.schemas.vision import (
+    VisionExtractResponse,
+    VisionCreate,
+    VisionUpdate,
+    VisionResponse,
+    VisionListResponse,
+)
+from app.services.pdf_processor import convert_pdf_to_images
+from app.models.base import Vision
 from app.core.database import get_db
-from app.models.base import JobStatus
-from app.tasks.vision_tasks import process_pdf_to_images
-"""MinIO integration disabled for local/dev environment."""
 
-router = APIRouter(prefix="/api/v1/vision", tags=["Vision"])
+router = APIRouter(tags=["Vision"])
 
-PDF_TEMP_DIR = "temp_pdfs"
-RAW_PDF_BUCKET = "raw-pdfs"
 
-@router.post("/extract", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/extract", response_model=VisionExtractResponse)
 async def extract_from_pdf(
-    email_address: str = Form(...),
-    pdf_file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    file: UploadFile = File(...),
 ):
-    """
-    Accepts a PDF, uploads it, and triggers a background task for processing.
-    """
-    if not pdf_file.filename.lower().endswith('.pdf'):
-        raise HTTPException(status_code=400, detail="Invalid file type. Only PDF is allowed.")
+    """Accept a PDF and return page image metadata for downstream AI processing."""
+    is_pdf_content_type = (file.content_type or "").lower() == "application/pdf"
+    is_pdf_extension = bool(file.filename and file.filename.lower().endswith(".pdf"))
+    if not (is_pdf_content_type or is_pdf_extension):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
-    os.makedirs(PDF_TEMP_DIR, exist_ok=True)
-    
-    file_uuid = str(uuid.uuid4())
-    temp_file_path = os.path.join(PDF_TEMP_DIR, f"{file_uuid}_{pdf_file.filename}")
+    pdf_bytes = await file.read()
 
     try:
-        with open(temp_file_path, "wb") as buffer:
-            shutil.copyfileobj(pdf_file.file, buffer)
+        page_images = convert_pdf_to_images(pdf_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"PDF processing failed: {exc}")
 
-        # MinIO disabled: Skipping file upload
+    pages = [
+        {
+            "page": page["page_number"],
+            "width": page["width"],
+            "height": page["height"],
+            "size_kb": page["size_kb"],
+        }
+        for page in page_images
+    ]
 
-        job_id = str(uuid.uuid4())
-        
-        # Create a job status record
-        new_job = JobStatus(
-            job_id=job_id,
-            user_type="user", # Placeholder, could be derived from auth
-            file_uuid=file_uuid,
-            status='PENDING',
-            result_details={"email": email_address, "requires_user_action": False}
-        )
-        db.add(new_job)
-        db.commit()
-        db.refresh(new_job)
+    return {
+        "status": "ready_for_ai",
+        "total_pages": len(pages),
+        "pages": pages,
+    }
 
-        # Trigger the Celery task
-        process_pdf_to_images.delay(
-            job_id=job_id,
-            pdf_object_name=os.path.basename(temp_file_path)
-        )
 
-        return {"job_id": job_id, "status": "PENDING"}
+# ============ CRUD Operations ============
 
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An error occurred during file processing: {str(e)}"
-        )
-    finally:
-        # The temp file is left for the Celery worker to access
-        # A separate cleanup mechanism would be needed for robust cleanup
-        pass
+
+@router.post("/", response_model=VisionResponse, status_code=status.HTTP_201_CREATED)
+async def create_vision(
+    payload: VisionCreate,
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a new vision extraction record."""
+    vision = Vision(
+        pdf_filename=payload.pdf_filename,
+        status=payload.status,
+        total_pages=0,
+        extraction_data={}
+    )
+    db.add(vision)
+    await db.commit()
+    await db.refresh(vision)
+    return vision
+
+
+@router.get("/", response_model=List[VisionListResponse])
+async def list_visions(
+    db: AsyncSession = Depends(get_db),
+    skip: int = 0,
+    limit: int = 100,
+):
+    """List all vision extraction records."""
+    result = await db.execute(
+        select(Vision).offset(skip).limit(limit).order_by(Vision.created_at.desc())
+    )
+    visions = result.scalars().all()
+    return visions
+
+
+@router.get("/{vision_uuid}", response_model=VisionResponse)
+async def get_vision(
+    vision_uuid: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Get a single vision extraction record by UUID."""
+    try:
+        vision_id = uuid.UUID(vision_uuid)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid UUID format")
+
+    result = await db.execute(
+        select(Vision).where(Vision.uuid == vision_id)
+    )
+    vision = result.scalars().first()
+    if not vision:
+        raise HTTPException(status_code=404, detail="Vision record not found")
+    return vision
+
+
+@router.patch("/{vision_uuid}", response_model=VisionResponse)
+async def update_vision(
+    vision_uuid: str,
+    payload: VisionUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    """Update a vision extraction record."""
+    try:
+        vision_id = uuid.UUID(vision_uuid)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid UUID format")
+
+    result = await db.execute(
+        select(Vision).where(Vision.uuid == vision_id)
+    )
+    vision = result.scalars().first()
+    if not vision:
+        raise HTTPException(status_code=404, detail="Vision record not found")
+
+    update_data = payload.dict(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(vision, key, value)
+
+    db.add(vision)
+    await db.commit()
+    await db.refresh(vision)
+    return vision
+
+
+@router.delete("/{vision_uuid}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_vision(
+    vision_uuid: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a vision extraction record."""
+    try:
+        vision_id = uuid.UUID(vision_uuid)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid UUID format")
+
+    result = await db.execute(
+        select(Vision).where(Vision.uuid == vision_id)
+    )
+    vision = result.scalars().first()
+    if not vision:
+        raise HTTPException(status_code=404, detail="Vision record not found")
+
+    await db.delete(vision)
+    await db.commit()
+    return None

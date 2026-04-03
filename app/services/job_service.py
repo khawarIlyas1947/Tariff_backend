@@ -2,7 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from fastapi import HTTPException
 from datetime import datetime
-import uuid
+from typing import Optional
 
 from app.models.base import JobStatus
 from app.schemas.job import JobStatusUpdate
@@ -45,3 +45,41 @@ async def delete_job_status(db: AsyncSession, job_id: str):
     await db.delete(job_status)
     await db.commit()
     return
+
+
+async def handle_schema_action(
+    db: AsyncSession,
+    job_id: str,
+    action: str,
+    schema_id: Optional[str] = None,
+) -> JobStatus:
+    """
+    Handles user schema actions for a transformation job.
+    """
+    job_status = await get_job_status_by_job_id(db, job_id)
+
+    if action == "approve":
+        job_status.status = "PROCESSING"
+        job_status.requires_user_action = False
+    elif action == "select":
+        if not schema_id:
+            raise HTTPException(
+                status_code=400,
+                detail="schema_id is required when action is 'select'",
+            )
+        details = job_status.result_details.copy() if isinstance(job_status.result_details, dict) else {}
+        details["selected_schema_id"] = schema_id
+        job_status.result_details = details
+        job_status.status = "PROCESSING"
+        job_status.requires_user_action = False
+    elif action == "cancel":
+        job_status.status = "CANCELLED"
+        job_status.requires_user_action = False
+    else:
+        raise HTTPException(status_code=400, detail="Invalid action")
+
+    job_status.updated_at = datetime.utcnow()
+    db.add(job_status)
+    await db.commit()
+    await db.refresh(job_status)
+    return job_status

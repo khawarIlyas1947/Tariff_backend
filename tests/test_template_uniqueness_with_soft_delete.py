@@ -14,6 +14,7 @@ async def test_template_uniqueness_and_versioning(db_session: AsyncSession):
     
     template_data = {
         "lss_id": lss_id,
+        "counter_party": "TestCounterParty",
         "from_zones": from_zones,
         "direction": direction,
         "template_file_path": "/path/to/template1.xlsx",
@@ -23,7 +24,12 @@ async def test_template_uniqueness_and_versioning(db_session: AsyncSession):
     }
 
     # 1. Create the first template
-    new_template_1 = await create_template(db_session, template_data)
+    new_template_1 = await create_template(
+        db_session,
+        template_data,
+        template_name="Test Template",
+        email_address="test@example.com"
+    )
     assert new_template_1.lss_id == lss_id
     assert new_template_1.version == 1
     assert new_template_1.is_active is True
@@ -38,7 +44,12 @@ async def test_template_uniqueness_and_versioning(db_session: AsyncSession):
     template_data_v2["template_file_path"] = "/path/to/template2.xlsx"
     template_data_v2["template_file_hash"] = "hash2"
 
-    new_template_2 = await create_template(db_session, template_data_v2)
+    new_template_2 = await create_template(
+        db_session,
+        template_data_v2,
+        template_name="Test Template",
+        email_address="test@example.com"
+    )
     assert new_template_2.lss_id == lss_id
     assert new_template_2.version == 2
     assert new_template_2.is_active is True

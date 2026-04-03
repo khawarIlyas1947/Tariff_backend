@@ -7,22 +7,20 @@ import uuid
 
 @pytest.mark.asyncio
 @patch("app.routers.transform.perform_ai_transformation.delay")
-@patch("app.routers.transform.get_minio_client")
-async def test_transform_endpoint_with_template_id(mock_minio, mock_celery_task, client: TestClient, db_session):
+async def test_transform_endpoint_with_template_id(mock_celery_task, client: TestClient, db_session):
     """
     Tests the /transform/ endpoint when a specific template_id is provided.
     """
-    # Mock MinIO
-    mock_minio_client = MagicMock()
-    mock_minio.return_value = mock_minio_client
-
     # Setup database with a template
     template_uuid = uuid.uuid4()
     test_template = Template(
         uuid=template_uuid,
+        template_name="test_template_001",
         lss_id="LSS002",
+        counter_party="TestParty",
         from_zones="ZoneC",
         direction="EXPORT",
+        email_address="test@example.com",
         version=1,
         is_active=True,
         template_file_path="path/to/file.xlsx",
@@ -35,20 +33,29 @@ async def test_transform_endpoint_with_template_id(mock_minio, mock_celery_task,
 
     # Prepare request
     file_content = b"dummy excel content"
-    files = {"rate_card": ("test_rate_card.xlsx", file_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
-    data = {"template_id": str(template_uuid)}
+    files = {"rate_card_file": ("test_rate_card.xlsx", file_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+    data = {
+        "lss_id": "LSS002",
+        "counter_party": "TestParty",
+        "from_zone": "ZoneC",
+        "billto_biz_unit_id": "BTU001",
+        "billto_pay_id": "BPY001",
+        "direction": "EXPORT",
+        "transport_type": "TRUCK",
+        "email_address": "test@example.com",
+        "template_id": str(template_uuid),
+        "biz_type": "EX",
+        "service_id": "SVC001"
+    }
 
     # Make request
-    response = client.post("/transform/", files=files, data=data)
+    response = client.post("/api/v1/transform/", files=files, data=data)
 
     # Assertions
     assert response.status_code == 202
     response_data = response.json()
     assert "job_id" in response_data
-    assert response_data["status"] == "PENDING"
-    
-    # Verify MinIO upload was called
-    mock_minio_client.put_object.assert_called_once()
+    assert response_data["status"] == "queued"
     
     # Verify Celery task was called
     mock_celery_task.assert_called_once()
@@ -58,4 +65,4 @@ async def test_transform_endpoint_with_template_id(mock_minio, mock_celery_task,
     job_status = job_status_result.scalars().first()
     assert job_status is not None
     assert job_status.template_id == template_uuid
-    assert job_status.status == "PENDING"
+    assert job_status.status == "QUEUED"

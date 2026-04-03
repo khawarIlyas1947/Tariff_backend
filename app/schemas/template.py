@@ -1,11 +1,11 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, ConfigDict
 from typing import Optional, List
 from datetime import datetime
 import uuid
 
 class TemplateBase(BaseModel):
     template_name: str
-    email: EmailStr
+    email_address: EmailStr
 
 class TemplateCreate(TemplateBase):
     pass
@@ -17,50 +17,48 @@ class Template(TemplateBase):
     template_file_path: Optional[str] = None
     tt_mapping_file_path: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class TemplateUploadResponse(BaseModel):
     template_id: uuid.UUID
     template_name: str
-    tt_mapping_file_path: str
-    email: EmailStr
+    tt_mapping_file_path: Optional[str] = None
+    email_address: EmailStr
     created_at: datetime
     version: int
+    warnings: Optional[List[str]] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class TemplateListItem(BaseModel):
     template_id: uuid.UUID
     template_name: str
-    tt_mapping_file_path: str
-    email: EmailStr
+    tt_mapping_file_path: Optional[str] = None
+    template_file_path: Optional[str] = None
+    email_address: EmailStr
     created_at: datetime
     version: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class TemplateUpdate(BaseModel):
     template_name: Optional[str] = None
-    email: Optional[EmailStr] = None
+    email_address: Optional[EmailStr] = None
     lss_id: Optional[str] = None
     counter_party: Optional[str] = None
     from_zones: Optional[str] = None
     direction: Optional[str] = None
-    email_address: Optional[str] = None
     billto_biz_unit_id: Optional[str] = None
     billto_pay_id: Optional[str] = None
     supported_transport_types: Optional[List[str]] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
-class TemplateResponse(TemplateBase):
-    uuid: uuid.UUID
+class TemplateResponse(BaseModel):
+    template_id: uuid.UUID
+    template_name: str
     lss_id: str
     counter_party: str
     from_zones: str
@@ -69,7 +67,7 @@ class TemplateResponse(TemplateBase):
     billto_biz_unit_id: Optional[str] = None
     billto_pay_id: Optional[str] = None
     template_file_path: str
-    tt_mapping_file_path: str
+    tt_mapping_file_path: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     version: int
@@ -78,5 +76,17 @@ class TemplateResponse(TemplateBase):
     supported_transport_types: Optional[List[str]] = None
     validation_warnings: Optional[dict] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TTMappingRow(BaseModel):
+    transport_type: str
+    description: str
+    lcc: str
+    sub_lcc: str
+    rate_card_sheet: str
+
+
+class TTMappingResponse(BaseModel):
+    template_id: uuid.UUID
+    rows: list[TTMappingRow]
